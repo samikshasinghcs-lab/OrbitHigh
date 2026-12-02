@@ -1,0 +1,873 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ORBITGUARD-QNX // 3D Orbital Traffic & Deterministic Safety Console</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <style>
+    :root {
+      --bg-deep: #020308;
+      --border-glow: rgba(56, 189, 248, 0.35);
+      --text-main: #f1f5f9;
+      --text-muted: #94a3b8;
+      --accent-cyan: #38bdf8;
+      --accent-green: #22c55e;
+      --accent-amber: #f59e0b;
+      --accent-red: #ef4444;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      background: #020308;
+      color: var(--text-main);
+      font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      min-height: 100vh;
+      overflow: hidden;
+    }
+
+    .viewport-wrap {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      z-index: 1;
+      background: #010206;
+      touch-action: none;
+    }
+
+    #threeContainer {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    .topbar {
+      position: fixed;
+      top: 12px;
+      left: 12px;
+      right: 12px;
+      z-index: 20;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      background: rgba(6, 10, 22, 0.72);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(56, 189, 248, 0.28);
+      border-radius: 14px;
+      padding: 10px 14px;
+      box-shadow: 0 8px 32px rgba(0, 0, 0, 0.65);
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .pulse-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: var(--accent-green);
+      box-shadow: 0 0 12px var(--accent-green);
+      animation: pulse 1.2s infinite;
+    }
+
+    @keyframes pulse {
+      0%, 100% { transform: scale(1); opacity: 1; }
+      50% { transform: scale(1.35); opacity: 0.65; }
+    }
+
+    h1 {
+      font-size: 0.98rem;
+      letter-spacing: 0.06em;
+      font-weight: 700;
+    }
+
+    .subtitle {
+      font-size: 0.72rem;
+      color: var(--text-muted);
+    }
+
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    button {
+      background: rgba(15, 23, 42, 0.85);
+      color: var(--text-main);
+      border: 1px solid var(--border-glow);
+      border-radius: 10px;
+      padding: 7px 12px;
+      font-size: 0.76rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+
+    button:hover {
+      border-color: var(--accent-cyan);
+      background: rgba(30, 41, 59, 0.95);
+    }
+
+    button.active-chaos {
+      background: rgba(239, 68, 68, 0.28);
+      border-color: var(--accent-red);
+      color: #fecaca;
+    }
+
+    button.primary {
+      background: rgba(56, 189, 248, 0.2);
+      border-color: var(--accent-cyan);
+      color: #e0f2fe;
+    }
+
+    .cam-presets {
+      position: fixed;
+      top: 74px;
+      left: 12px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      z-index: 15;
+    }
+
+    .cam-presets button {
+      padding: 6px 11px;
+      font-size: 0.72rem;
+      background: rgba(6, 12, 26, 0.74);
+      backdrop-filter: blur(10px);
+      border-color: rgba(56, 189, 248, 0.3);
+      border-radius: 999px;
+    }
+
+    .inspector-card {
+      position: fixed;
+      top: 118px;
+      left: 12px;
+      width: min(315px, calc(100vw - 24px));
+      z-index: 18;
+      background: rgba(7, 12, 26, 0.8);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid rgba(56, 189, 248, 0.38);
+      border-radius: 14px;
+      padding: 12px 14px;
+      box-shadow: 0 12px 36px rgba(0, 0, 0, 0.75);
+    }
+
+    .inspector-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 8px;
+      border-bottom: 1px solid rgba(56, 189, 248, 0.2);
+      padding-bottom: 6px;
+    }
+
+    .inspector-class {
+      font-size: 0.64rem;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      padding: 2px 8px;
+      border-radius: 999px;
+      text-transform: uppercase;
+    }
+
+    .cls-human { background: rgba(56, 189, 248, 0.2); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.45); }
+    .cls-natural { background: rgba(250, 204, 21, 0.2); color: #fde047; border: 1px solid rgba(250, 204, 21, 0.45); }
+    .cls-debris { background: rgba(239, 68, 68, 0.2); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.45); }
+
+    .inspector-name {
+      font-size: 0.94rem;
+      font-weight: 700;
+      color: #f8fafc;
+      margin-bottom: 8px;
+    }
+
+    .inspector-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      font-size: 0.72rem;
+    }
+
+    .insp-item {
+      background: rgba(15, 23, 42, 0.68);
+      border: 1px solid rgba(51, 65, 85, 0.55);
+      border-radius: 8px;
+      padding: 6px 8px;
+    }
+
+    .insp-item span {
+      display: block;
+      font-size: 0.6rem;
+      color: var(--text-muted);
+      text-transform: uppercase;
+    }
+
+    .insp-item strong {
+      color: #e2e8f0;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .cam-hint {
+      position: fixed;
+      bottom: 12px;
+      left: 12px;
+      z-index: 15;
+      font-size: 0.7rem;
+      color: rgba(230, 238, 252, 0.85);
+      background: rgba(4, 7, 15, 0.68);
+      backdrop-filter: blur(10px);
+      padding: 6px 11px;
+      border-radius: 10px;
+      border: 1px solid rgba(56, 189, 248, 0.25);
+      pointer-events: none;
+    }
+
+    .telemetry-drawer {
+      position: fixed;
+      top: 74px;
+      right: 12px;
+      width: min(365px, calc(100vw - 24px));
+      max-height: calc(100vh - 90px);
+      overflow-y: auto;
+      z-index: 16;
+      background: rgba(6, 10, 22, 0.76);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid rgba(56, 189, 248, 0.28);
+      border-radius: 14px;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      box-shadow: 0 12px 40px rgba(0, 0, 0, 0.75);
+    }
+
+    @media (max-width: 780px) {
+      .telemetry-drawer {
+        top: auto;
+        bottom: 12px;
+        right: 12px;
+        left: 12px;
+        width: auto;
+        max-height: 35vh;
+      }
+      .cam-hint {
+        display: none;
+      }
+    }
+
+    .panel-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 6px;
+    }
+
+    .panel-title {
+      font-size: 0.76rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--accent-cyan);
+    }
+
+    .badge {
+      font-size: 0.66rem;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: rgba(56, 189, 248, 0.14);
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      color: #bae6fd;
+    }
+
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 8px;
+    }
+
+    .kpi {
+      background: rgba(15, 23, 42, 0.72);
+      border: 1px solid rgba(51, 65, 85, 0.65);
+      border-radius: 10px;
+      padding: 8px 10px;
+    }
+
+    .kpi-label {
+      font-size: 0.64rem;
+      color: var(--text-muted);
+      text-transform: uppercase;
+    }
+
+    .kpi-val {
+      font-size: 1.05rem;
+      font-weight: 700;
+      margin-top: 2px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .kpi-sub {
+      font-size: 0.64rem;
+      color: var(--text-muted);
+      margin-top: 1px;
+    }
+
+    .verdict-row {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 6px;
+    }
+
+    .v-box {
+      border-radius: 8px;
+      padding: 7px 4px;
+      text-align: center;
+      background: rgba(15, 23, 42, 0.75);
+      border: 1px solid rgba(51, 65, 85, 0.65);
+    }
+
+    .v-box strong {
+      display: block;
+      font-size: 0.95rem;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .v-box span {
+      font-size: 0.58rem;
+      text-transform: uppercase;
+      color: var(--text-muted);
+    }
+
+    .log-box {
+      background: #02050d;
+      border: 1px solid rgba(51, 65, 85, 0.75);
+      border-radius: 10px;
+      padding: 8px;
+      font-family: "JetBrains Mono", "Fira Code", monospace;
+      font-size: 0.66rem;
+      line-height: 1.42;
+      height: 145px;
+      overflow-y: auto;
+      color: #cbd5e1;
+    }
+
+    .log-line {
+      padding: 2px 0;
+      border-bottom: 1px solid rgba(30, 41, 59, 0.45);
+      word-break: break-all;
+    }
+
+    .tag-acc { color: var(--accent-green); font-weight: 700; }
+    .tag-clm { color: var(--accent-amber); font-weight: 700; }
+    .tag-rej { color: var(--accent-red); font-weight: 700; }
+    .tag-hld { color: #c084fc; font-weight: 700; }
+
+    .legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      font-size: 0.68rem;
+      color: var(--text-muted);
+      padding-top: 4px;
+    }
+
+    .legend-item {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+    }
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <div class="brand">
+      <div class="pulse-dot"></div>
+      <div>
+        <h1>ORBITGUARD-QNX // COSMOLAPSE ORBITAL SAFETY</h1>
+        <div class="subtitle">QNX 8.0 Microkernel &bull; Human Satellites, Natural Satellites &amp; Debris Envelope</div>
+      </div>
+    </div>
+    <div class="controls">
+      <button class="primary" id="btnConjunction">+ Inject Conjunction</button>
+      <button id="btnChaos">Chaos Faults: OFF</button>
+      <button id="btnToggleHud">Hide Telemetry</button>
+    </div>
+  </div>
+
+  <div class="viewport-wrap" id="viewportWrap">
+    <div id="threeContainer"></div>
+  </div>
+
+  <div class="cam-presets">
+    <button id="camGlobal">Global System</button>
+    <button id="camTerminator">Night Lights &amp; Horizon</button>
+    <button id="camLeo">LEO Shell</button>
+    <button id="camMoon">Natural Satellites</button>
+    <button id="camFollow">Track QNX Sat</button>
+  </div>
+
+  <!-- Cosmolapse-style Object Inspector Card -->
+  <div class="inspector-card" id="inspectorCard">
+    <div class="inspector-header">
+      <span class="inspector-class cls-human" id="inspClassBadge">HUMAN-MADE // QNX GOVERNED</span>
+      <span style="font-size:0.62rem;color:var(--text-muted)">TAP ANY OBJECT</span>
+    </div>
+    <div class="inspector-name" id="inspName">QNX-SENTINEL-01 (Primary Node)</div>
+    <div class="inspector-grid">
+      <div class="insp-item"><span>Origin / Type</span><strong id="inspOrigin">Human-Made Spacecraft</strong></div>
+      <div class="insp-item"><span>Altitude</span><strong id="inspAlt">550.4 km (LEO)</strong></div>
+      <div class="insp-item"><span>Orbital Velocity</span><strong id="inspVel">7.59 km/s</strong></div>
+      <div class="insp-item"><span>Inclination</span><strong id="inspInc">53.0&deg;</strong></div>
+      <div class="insp-item"><span>Mass / Propellant</span><strong id="inspMass">420 kg / 14.4 kg</strong></div>
+      <div class="insp-item"><span>QNX Safety Status</span><strong id="inspStatus" style="color:#4ade80">SCHED_FIFO LOCKED</strong></div>
+    </div>
+  </div>
+
+  <div class="cam-hint">Tap any Satellite, Moon, or Debris to inspect &bull; Drag to Orbit &bull; Pinch/Scroll to Zoom</div>
+
+  <div class="telemetry-drawer" id="telemetryDrawer">
+    <div class="panel-header">
+      <span class="panel-title">QNX 8.0 Safety Governor</span>
+      <span class="badge">SCHED_FIFO PRIO 45</span>
+    </div>
+
+    <div class="kpi-grid">
+      <div class="kpi">
+        <div class="kpi-label">Loop Period / Jitter</div>
+        <div class="kpi-val" style="color:var(--accent-green)" id="kpiJitter">10.00 ms / 4.2 &micro;s</div>
+        <div class="kpi-sub">100 Hz SIGEV_PULSE</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">AI Planner Latency</div>
+        <div class="kpi-val" id="kpiAiLat">1.42 ms</div>
+        <div class="kpi-sub">Budget: 8.00 ms</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">Closest Threat</div>
+        <div class="kpi-val" style="color:var(--accent-amber)" id="kpiMiss">640.0 m</div>
+        <div class="kpi-sub" id="kpiThreatObj">DEBRIS-FRAG-44021</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">Propellant Reserve</div>
+        <div class="kpi-val" id="kpiFuel">14.42 kg</div>
+        <div class="kpi-sub">Floor: 1.20 kg</div>
+      </div>
+    </div>
+
+    <div class="verdict-row">
+      <div class="v-box"><strong style="color:var(--accent-green)" id="cntAcc">0</strong><span>Accepted</span></div>
+      <div class="v-box"><strong style="color:var(--accent-amber)" id="cntClm">0</strong><span>Clamped</span></div>
+      <div class="v-box"><strong style="color:var(--accent-red)" id="cntRej">0</strong><span>Rejected</span></div>
+      <div class="v-box"><strong style="color:#c084fc" id="cntHld">0</strong><span>Safe Hold</span></div>
+    </div>
+
+    <div class="panel-header" style="margin-top:2px;">
+      <span class="panel-title">Live /dev/orbit_vault Stream</span>
+      <span class="kpi-sub" id="seqLabel">SEQ #0</span>
+    </div>
+    <div class="log-box" id="vaultLog"></div>
+
+    <div class="legend">
+      <div class="legend-item"><span class="dot" style="background:#38bdf8"></span> QNX Protected Sat</div>
+      <div class="legend-item"><span class="dot" style="background:#e2e8f0"></span> Human Sats</div>
+      <div class="legend-item"><span class="dot" style="background:#facc15"></span> Natural Sats (Moon/NEOs)</div>
+      <div class="legend-item"><span class="dot" style="background:#ef4444"></span> Debris</div>
+    </div>
+  </div>
+
+  <script>
+    // =========================================================================
+    // 1. PROCEDURAL HIGH-RES PLANETARY & MILKY WAY TEXTURES
+    // =========================================================================
+    function createMilkyWayTexture() {
+      const w = 2048, h = 1024;
+      const canvas = document.createElement("canvas");
+      canvas.width = w; canvas.height = h;
+      const ctx = canvas.getContext("2d");
+
+      ctx.fillStyle = "#020308";
+      ctx.fillRect(0, 0, w, h);
+
+      ctx.save();
+      ctx.translate(w * 0.5, h * 0.5);
+      ctx.rotate(-0.36);
+
+      const bandGrad = ctx.createLinearGradient(0, -210, 0, 210);
+      bandGrad.addColorStop(0, "rgba(15, 23, 42, 0)");
+      bandGrad.addColorStop(0.28, "rgba(56, 189, 248, 0.14)");
+      bandGrad.addColorStop(0.45, "rgba(192, 132, 252, 0.24)");
+      bandGrad.addColorStop(0.5, "rgba(253, 224, 71, 0.28)");
+      bandGrad.addColorStop(0.55, "rgba(129, 140, 248, 0.24)");
+      bandGrad.addColorStop(0.72, "rgba(30, 58, 138, 0.14)");
+      bandGrad.addColorStop(1, "rgba(2, 3, 8, 0)");
+      ctx.fillStyle = bandGrad;
+      ctx.fillRect(-w, -210, w * 2, 420);
+
+      const coreGlow = ctx.createRadialGradient(120, 0, 10, 120, 0, 340);
+      coreGlow.addColorStop(0, "rgba(254, 240, 138, 0.36)");
+      coreGlow.addColorStop(0.4, "rgba(168, 85, 247, 0.18)");
+      coreGlow.addColorStop(1, "rgba(0, 0, 0, 0)");
+      ctx.fillStyle = coreGlow;
+      ctx.fillRect(-w, -340, w * 2, 680);
+
+      for (let i = 0; i < 6500; i++) {
+        const gx = (Math.random() - 0.5) * w * 1.6;
+        const gy = (Math.random() - 0.5) * (Math.random() * 240);
+        const r = Math.random() * 1.6;
+        ctx.fillStyle = i % 5 === 0 ? "rgba(254,249,195,0.65)" : "rgba(186,230,253,0.45)";
+        ctx.beginPath();
+        ctx.arc(gx, gy, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+      return new THREE.CanvasTexture(canvas);
+    }
+
+    function createEarthTextures() {
+      const w = 1024, h = 512;
+      const dayCanvas = document.createElement("canvas");
+      const nightCanvas = document.createElement("canvas");
+      const cloudCanvas = document.createElement("canvas");
+      dayCanvas.width = nightCanvas.width = cloudCanvas.width = w;
+      dayCanvas.height = nightCanvas.height = cloudCanvas.height = h;
+
+      const dCtx = dayCanvas.getContext("2d");
+      const nCtx = nightCanvas.getContext("2d");
+      const cCtx = cloudCanvas.getContext("2d");
+
+      const oceanGrad = dCtx.createLinearGradient(0, 0, 0, h);
+      oceanGrad.addColorStop(0, "#0b2545");
+      oceanGrad.addColorStop(0.25, "#0d3b66");
+      oceanGrad.addColorStop(0.5, "#114b82");
+      oceanGrad.addColorStop(0.75, "#0d3b66");
+      oceanGrad.addColorStop(1, "#0b2545");
+      dCtx.fillStyle = oceanGrad;
+      dCtx.fillRect(0, 0, w, h);
+
+      nCtx.fillStyle = "#010308";
+      nCtx.fillRect(0, 0, w, h);
+
+      function hash2(x, y) {
+        const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453123;
+        return s - Math.floor(s);
+      }
+
+      function noise(x, y) {
+        const ix = Math.floor(x), iy = Math.floor(y);
+        const fx = x - ix, fy = y - iy;
+        const ux = fx * fx * (3 - 2 * fx);
+        const uy = fy * fy * (3 - 2 * fy);
+        const a = hash2(ix, iy);
+        const b = hash2(ix + 1, iy);
+        const c = hash2(ix, iy + 1);
+        const d = hash2(ix + 1, iy + 1);
+        return a + (b - a) * ux + (c - a) * uy + (a - b - c + d) * ux * uy;
+      }
+
+      function fbm(x, y, octaves) {
+        let v = 0, amp = 0.5, freq = 1;
+        for (let i = 0; i < octaves; i++) {
+          v += amp * noise(x * freq, y * freq);
+          freq *= 2.04;
+          amp *= 0.5;
+        }
+        return v;
+      }
+
+      const dImg = dCtx.getImageData(0, 0, w, h);
+      const nImg = nCtx.getImageData(0, 0, w, h);
+      const cImg = cCtx.getImageData(0, 0, w, h);
+
+      for (let py = 0; py < h; py++) {
+        const lat = (py / h) * 2 - 1;
+        for (let px = 0; px < w; px++) {
+          const idx = (py * w + px) * 4;
+          const nx = (px / w) * 6.5;
+          const ny = (py / h) * 3.4;
+
+          let elev = fbm(nx + 1.4, ny + 0.8, 5);
+          elev -= Math.pow(Math.abs(lat), 3.2) * 0.22;
+
+          if (Math.abs(lat) > 0.83 + (elev - 0.5) * 0.12) {
+            dImg.data[idx] = 236;
+            dImg.data[idx + 1] = 244;
+            dImg.data[idx + 2] = 252;
+            dImg.data[idx + 3] = 255;
+          } else if (elev > 0.51) {
+            const hNorm = Math.min(1, (elev - 0.51) / 0.35);
+            const aridity = fbm(nx * 1.8 + 9.2, ny * 1.8 + 4.1, 3);
+            let r = 34 + hNorm * 115;
+            let g = 102 + hNorm * 68;
+            let b = 46 + hNorm * 35;
+
+            if (aridity > 0.58 && Math.abs(lat) < 0.45) {
+              r = 186 + hNorm * 40;
+              g = 152 + hNorm * 35;
+              b = 96 + hNorm * 25;
+            }
+            if (hNorm > 0.72) {
+              r = 175 + (hNorm - 0.72) * 240;
+              g = 170 + (hNorm - 0.72) * 240;
+              b = 165 + (hNorm - 0.72) * 240;
+            }
+            dImg.data[idx] = r;
+            dImg.data[idx + 1] = g;
+            dImg.data[idx + 2] = b;
+            dImg.data[idx + 3] = 255;
+
+            const cityNoise = fbm(nx * 7.5 + 3.1, ny * 7.5 + 2.7, 3);
+            const coastalBoost = elev < 0.56 ? 0.14 : 0.0;
+            if (cityNoise + coastalBoost > 0.74 && Math.abs(lat) < 0.72) {
+              const intensity = Math.min(1, (cityNoise + coastalBoost - 0.74) * 5.5);
+              nImg.data[idx] = Math.floor(255 * intensity);
+              nImg.data[idx + 1] = Math.floor(195 * intensity);
+              nImg.data[idx + 2] = Math.floor(75 * intensity);
+              nImg.data[idx + 3] = 255;
+            }
+          } else if (elev > 0.475) {
+            dImg.data[idx] = 22;
+            dImg.data[idx + 1] = 112;
+            dImg.data[idx + 2] = 168;
+            dImg.data[idx + 3] = 255;
+          }
+
+          const swirl = fbm(nx * 1.4 + 4.2, ny * 1.9 + 1.1, 4);
+          const cloudVal = fbm(nx * 2.2 + swirl * 1.3, ny * 2.6 - swirl * 0.9, 4);
+          if (cloudVal > 0.54) {
+            const alpha = Math.min(235, Math.floor((cloudVal - 0.54) * 680));
+            cImg.data[idx] = 248;
+            cImg.data[idx + 1] = 251;
+            cImg.data[idx + 2] = 255;
+            cImg.data[idx + 3] = alpha;
+          }
+        }
+      }
+
+      dCtx.putImageData(dImg, 0, 0);
+      nCtx.putImageData(nImg, 0, 0);
+      cCtx.putImageData(cImg, 0, 0);
+
+      return {
+        dayMap: new THREE.CanvasTexture(dayCanvas),
+        nightMap: new THREE.CanvasTexture(nightCanvas),
+        cloudMap: new THREE.CanvasTexture(cloudCanvas)
+      };
+    }
+
+    function createMoonTexture() {
+      const w = 512, h = 256;
+      const canvas = document.createElement("canvas");
+      canvas.width = w; canvas.height = h;
+      const ctx = canvas.getContext("2d");
+
+      ctx.fillStyle = "#b8bcc4";
+      ctx.fillRect(0, 0, w, h);
+
+      for (let i = 0; i < 180; i++) {
+        const cx = Math.random() * w;
+        const cy = Math.random() * h;
+        const cr = 3 + Math.random() * 24;
+        const g = ctx.createRadialGradient(cx, cy, cr * 0.1, cx, cy, cr);
+        g.addColorStop(0, "rgba(75, 80, 90, 0.42)");
+        g.addColorStop(0.75, "rgba(110, 115, 125, 0.25)");
+        g.addColorStop(0.92, "rgba(225, 230, 238, 0.35)");
+        g.addColorStop(1, "rgba(184, 188, 196, 0)");
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(cx, cy, cr, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      return new THREE.CanvasTexture(canvas);
+    }
+
+    function createSunFlareTexture() {
+      const size = 256;
+      const canvas = document.createElement("canvas");
+      canvas.width = canvas.height = size;
+      const ctx = canvas.getContext("2d");
+      const g = ctx.createRadialGradient(size / 2, size / 2, 4, size / 2, size / 2, size / 2);
+      g.addColorStop(0, "rgba(255, 252, 230, 1)");
+      g.addColorStop(0.18, "rgba(253, 224, 71, 0.85)");
+      g.addColorStop(0.45, "rgba(249, 115, 22, 0.32)");
+      g.addColorStop(1, "rgba(249, 115, 22, 0)");
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, size, size);
+      return new THREE.CanvasTexture(canvas);
+    }
+
+    // =========================================================================
+    // 2. THREE.JS 3D ORBITAL SCENE
+    // =========================================================================
+    const container = document.getElementById("threeContainer");
+    const scene = new THREE.Scene();
+
+    const camera = new THREE.PerspectiveCamera(
+      46,
+      container.clientWidth / container.clientHeight,
+      0.1,
+      1200
+    );
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setSize(container.clientWidth, container.clientHeight);
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.2;
+    container.appendChild(renderer.domElement);
+
+    // Milky Way Galactic Dome
+    const milkyWayDome = new THREE.Mesh(
+      new THREE.SphereGeometry(520, 48, 32),
+      new THREE.MeshBasicMaterial({
+        map: createMilkyWayTexture(),
+        side: THREE.BackSide,
+        depthWrite: false
+      })
+    );
+    scene.add(milkyWayDome);
+
+    // 3D Starfield
+    const starGeo = new THREE.BufferGeometry();
+    const starCount = 3200;
+    const starPos = new Float32Array(starCount * 3);
+    const starCol = new Float32Array(starCount * 3);
+    const starPalette = [
+      new THREE.Color(0xe0f2fe),
+      new THREE.Color(0xfef9c3),
+      new THREE.Color(0xc7d2fe),
+      new THREE.Color(0xffffff)
+    ];
+    for (let i = 0; i < starCount; i++) {
+      const r = 140 + Math.random() * 260;
+      const theta = Math.random() * Math.PI * 2;
+      const phi = Math.acos(2 * Math.random() - 1);
+      starPos[i * 3] = r * Math.sin(phi) * Math.cos(theta);
+      starPos[i * 3 + 1] = r * Math.cos(phi);
+      starPos[i * 3 + 2] = r * Math.sin(phi) * Math.sin(theta);
+      const c = starPalette[i % starPalette.length];
+      starCol[i * 3] = c.r;
+      starCol[i * 3 + 1] = c.g;
+      starCol[i * 3 + 2] = c.b;
+    }
+    starGeo.setAttribute("position", new THREE.BufferAttribute(starPos, 3));
+    starGeo.setAttribute("color", new THREE.BufferAttribute(starCol, 3));
+    scene.add(new THREE.Points(starGeo, new THREE.PointsMaterial({ size: 0.85, vertexColors: true, transparent: true, opacity: 0.92 })));
+
+    // Sun + Solar Corona Flare + Lighting
+    const sunPos = new THREE.Vector3(62, 16, -42);
+    const sunGroup = new THREE.Group();
+    sunGroup.position.copy(sunPos);
+    const sunCore = new THREE.Mesh(
+      new THREE.SphereGeometry(4.2, 32, 32),
+      new THREE.MeshBasicMaterial({ color: 0xfffbeb })
+    );
+    const sunSprite = new THREE.Sprite(
+      new THREE.SpriteMaterial({
+        map: createSunFlareTexture(),
+        color: 0xfde047,
+        transparent: true,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false
+      })
+    );
+    sunSprite.scale.set(34, 34, 1);
+    sunGroup.add(sunCore);
+    sunGroup.add(sunSprite);
+    scene.add(sunGroup);
+
+    const sunLight = new THREE.DirectionalLight(0xfff7ed, 2.5);
+    sunLight.position.copy(sunPos);
+    scene.add(sunLight);
+    scene.add(new THREE.AmbientLight(0x1e293b, 0.55));
+
+    // Earth System (Day Continents, Night City Lights, Clouds, Atmosphere Rim)
+    const earthTextures = createEarthTextures();
+    const earthGroup = new THREE.Group();
+    earthGroup.rotation.z = 0.41;
+    scene.add(earthGroup);
+
+    const earthMesh = new THREE.Mesh(
+      new THREE.SphereGeometry(4.2, 64, 64),
+      new THREE.MeshPhongMaterial({
+        map: earthTextures.dayMap,
+        emissiveMap: earthTextures.nightMap,
+        emissive: new THREE.Color(0xffb703),
+        emissiveIntensity: 0.95,
+        specular: new THREE.Color(0x38bdf8),
+        shininess: 22
+      })
+    );
+    earthGroup.add(earthMesh);
+
+    const cloudMesh = new THREE.Mesh(
+      new THREE.SphereGeometry(4.26, 64, 64),
+      new THREE.MeshPhongMaterial({
+        map: earthTextures.cloudMap,
+        transparent: true,
+        opacity: 0.82,
+        depthWrite: false
+      })
+    );
+    earthGroup.add(cloudMesh);
+
+    const atmosMat = new THREE.ShaderMaterial({
+      uniforms: {
+        sunDirection: { value: sunPos.clone().normalize() }
+      },
+      vertexShader: `
+        varying vec3 vNormal;
+        varying vec3 vWorldPos;
+        void main() {
+          vNormal = normalize(normalMatrix * normal);
+          vec4 wp = modelMatrix * vec4(position, 1.0);
+          vWorldPos = wp.xyz;
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }
+      `,
+      fragmentShader: `
+        uniform vec3 sunDirection;
+        varying vec3 vNormal;
+        varying vec3 vWorldPos;
+        void main() {
+          vec3 viewDir = normalize(cameraPosition - vWorldPos);
+          float fresnel = pow(1.0 - max(dot(vNormal, viewDir), 0.0), 3.4);
+          float sunFacing = smoothstep(-0.35, 0.75, dot(normalize(vWorldPos), sunDirection));
+          vec3 dayHalo = vec3(0.22, 0.68, 1.0);
+          vec3 twilightHalo = vec3(0.12, 0.32, 0.75);
+          vec3 col = mix(twilightHalo, dayHalo, sunFacing);
+          gl_FragColor = vec4(col, fresnel * (0.45 + 0.55 * sunFacing));
+        }
+      `,
+      transparent: true,
+      blending: THREE.AdditiveBlending,
+      side: THREE.BackSide,
+      depthWrite: false
+    });
+    earthGroup.add(new THREE.Mesh(new THREE.SphereGeometry(4.52, 64, 64), atmosMat));
+
+    // Orbital Shell Guide Rings
+    function createOrbitRing(radius, color, opacity, tiltX = 0, tiltZ = 0) {
+      const pts = [];
+      for (let i = 0; i <= 144; i++) {
+        const a = (i / 144
