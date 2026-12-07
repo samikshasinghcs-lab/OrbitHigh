@@ -8,8 +8,7 @@
  *    OS device namespace.
  *  - Accepts binary VaultAuditRecord packets via POSIX write() from safety_gov.
  *  - Chains every decision into a non-cryptographic rolling 64-bit checksum
- *    chain (each record's hash commits to the previous hash + payload) so
- *    post-conjunction orbital forensics cannot be silently altered.
+ *    chain (each record's hash commits to the previous hash + payload) for basic accidental-change diagnostics only; it is not cryptographic or tamper-proof.
  *  - Serves human-readable and JSON telemetry snapshots on POSIX read()
  *    (e.g. `cat /dev/orbit_vault`), making live inspection trivial.
  */
@@ -86,9 +85,9 @@ std::string render_vault_report() {
     std::snprintf(
         header,
         sizeof(header),
-        "=== ORBITGUARD-QNX BLACK-BOX FLIGHT VAULT (/dev/orbit_vault) ===\n"
-        "Total Sealed Records : %llu\n"
-        "Rolling Checksum     : 0x%016llX\n"
+        "=== ORBITGUARD-QNX IN-MEMORY AUDIT VIEW (/dev/orbit_vault) ===\n"
+        "Records Received      : %llu\n"
+        "Rolling Checksum     : 0x%016llX (FNV-1a; non-cryptographic)\n"
         "Buffered Entries     : %zu\n"
         "--------------------------------------------------------------------------------\n"
         "SEQ      | VERDICT    | FLAGS  | MISS(m) | dV(m/s) | AI_LAT(us) | GOV(ns) | CHECKSUM\n"
@@ -123,7 +122,7 @@ std::string render_vault_report() {
 }
 
 /**
- * @brief QNX Resource Manager I/O write handler: appends sealed audit records.
+ * @brief QNX Resource Manager I/O write handler: appends bounded in-memory audit records.
  */
 int io_write_handler(resmgr_context_t* ctp, io_write_t* msg, RESMGR_OCB_T* ocb) {
     int status = iofunc_write_verify(ctp, msg, ocb, nullptr);
@@ -164,7 +163,7 @@ int io_write_handler(resmgr_context_t* ctp, io_write_t* msg, RESMGR_OCB_T* ocb) 
 }
 
 /**
- * @brief QNX Resource Manager I/O read handler: streams hash-chained log.
+ * @brief QNX Resource Manager I/O read handler: streams the current in-memory audit view.
  */
 int io_read_handler(resmgr_context_t* ctp, io_read_t* msg, RESMGR_OCB_T* ocb) {
     int status = iofunc_read_verify(ctp, msg, ocb, nullptr);
@@ -179,6 +178,7 @@ int io_read_handler(resmgr_context_t* ctp, io_read_t* msg, RESMGR_OCB_T* ocb) {
     std::string report = render_vault_report();
     const off_t offset = ocb->offset;
 
+    if (offset < 0) return EINVAL;
     if (offset >= static_cast<off_t>(report.size())) {
         _IO_SET_READ_NBYTES(ctp, 0);
         return EOK;
@@ -243,7 +243,7 @@ int main() {
     }
 
     std::printf("[orbit_vault] QNX 8.0 Resource Manager mounted at %s\n", DEVICE_ORBIT_VAULT);
-    std::printf("[orbit_vault] Run `cat %s` at any time to inspect hash-chained telemetry.\n",
+    std::printf("[orbit_vault] Run `cat %s` to inspect the bounded in-memory audit view.\n",
                 DEVICE_ORBIT_VAULT);
     std::fflush(stdout);
 

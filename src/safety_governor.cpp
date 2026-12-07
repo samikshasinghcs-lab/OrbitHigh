@@ -2,12 +2,12 @@
  * @file safety_gov.cpp
  * @brief High-priority deterministic orbital safety governor for QNX 8.0.
  *
- * Implements NASA-grade Conjunction Assessment Risk Analysis (CARA) invariants:
- *  - Foster/Chan collision probability (Pc) & 3D covariance uncertainty validation
+ * Applies configurable prototype checks inspired by conjunction-assessment concepts:
+ *  - Collision-probability and uncertainty input-domain validation
  *  - Secondary conjunction lookahead ("don't dodge into another satellite")
- *  - Radiation Single-Event Upset (SEU) & NaN/Inf memory corruption guard
+ *  - Integrity-cookie and non-finite input guards (not complete SEU mitigation)
  *  - Geomagnetic solar storm (Kp=8) fuel-floor and drag margin enforcement
- *  - 100 Hz SIGEV_PULSE deterministic watchdog & CLOCK_MONOTONIC jitter measurement
+ *  - 100 Hz SIGEV_PULSE watchdog instrumentation (not a hard-real-time guarantee)
  */
 
 #include "orbitguard_ipc.h"

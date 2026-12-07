@@ -1,6 +1,6 @@
 /**
  * @file orbitguard_ipc.h
- * @brief Shared QNX 8.0 IPC definitions, prototype configuration and telemetry structures, and telemetry structures for ORBITGUARD-QNX.
+ * @brief Shared QNX 8.0 IPC definitions, prototype configuration and telemetry structures for ORBITGUARD-QNX.
  */
 
 #ifndef ORBITGUARD_IPC_H

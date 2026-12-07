@@ -1,0 +1,17 @@
+name: portable-policy-tests
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+jobs:
+  policy-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: lukka/get-cmake@latest
+      - name: Configure
+        run: cmake -S . -B build -DORBITGUARD_BUILD_TESTS=ON -DORBITGUARD_BUILD_QNX=OFF
+      - name: Build
+        run: cmake --build build --parallel
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
