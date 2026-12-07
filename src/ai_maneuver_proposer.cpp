@@ -90,10 +90,8 @@ int main(int argc, char* argv[]) {
         }
     }
 
-    std::printf("[ai_planner] Starting | Priority=%d | Chaos=%s | SolarStorm=%s\n",
-                sp.sched_priority,
-                chaos_mode ? "ON" : "OFF",
-                storm_mode ? "Kp=8" : "Kp=2");
+    std::printf("[ai_planner] Starting | scheduler=default | seed=%lu | Chaos=%s | SolarStorm=%s\n",
+                seed, chaos_mode ? "ON" : "OFF", storm_mode ? "Kp=8" : "Kp=2");
 
     int coid = -1;
     for (int attempt = 0; attempt < 20 && g_running; ++attempt) {
