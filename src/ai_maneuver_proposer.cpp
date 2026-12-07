@@ -2,13 +2,14 @@
  * @file ai_planner.cpp
  * @brief Lower-priority best-effort AI conjunction planner for ORBITGUARD-QNX.
  *
- * Generates illustrative conjunction-risk estimates, evaluates prototype
- * right-of-way inputs, and
- * supports "--chaos" and "--storm" modes to stress-test QNX fault containment.
+ * Generates illustrative conjunction-risk estimates and prototype stress
+ * scenarios. The risk heuristic is not an operational conjunction assessment.
+ * Supports "--chaos" and "--storm" modes to stress-test QNX fault containment.
  */
 
 #include "orbitguard_ipc.h"
 
+#include <algorithm>
 #include <cmath>
 #include <csignal>
 #include <cstdio>
@@ -68,17 +69,24 @@ int main(int argc, char* argv[]) {
     for (int i = 1; i < argc; ++i) {
         if (std::strcmp(argv[i], "--chaos") == 0) chaos_mode = true;
         if (std::strcmp(argv[i], "--storm") == 0) storm_mode = true;
-        if (std::strcmp(argv[i], "--seed") == 0 && i + 1 < argc) {
-            char* end = nullptr;
-            seed = std::strtoul(argv[++i], &end, 10);
-            if (end == argv[i] || *end != '\\0' || seed > 0xFFFFFFFFUL) {
-                std::fprintf(stderr, "Invalid --seed value (expected 0..4294967295)\\n");
+        if (std::strcmp(argv[i], "--seed") == 0) {
+            if (i + 1 >= argc) {
+                std::fprintf(stderr, "Missing value for --seed\\n");
                 return EXIT_FAILURE;
             }
-        }
-        if (std::strcmp(argv[i], "--help") == 0) {
-            std::printf("Usage: ai_maneuver_proposer [--chaos] [--storm] [--seed N]\\n");
+            char* end = nullptr;
+            const char* seed_text = argv[++i];
+            seed = std::strtoul(seed_text, &end, 10);
+            if (end == seed_text || *end != '\0' || seed > 0xFFFFFFFFUL) {
+                std::fprintf(stderr, "Invalid --seed value (expected 0..4294967295)\n");
+                return EXIT_FAILURE;
+            }
+        } else if (std::strcmp(argv[i], "--help") == 0) {
+            std::printf("Usage: ai_maneuver_proposer [--chaos] [--storm] [--seed N]\n");
             return EXIT_SUCCESS;
+        } else if (std::strcmp(argv[i], "--chaos") != 0 && std::strcmp(argv[i], "--storm") != 0) {
+            std::fprintf(stderr, "Unknown option: %s\n", argv[i]);
+            return EXIT_FAILURE;
         }
     }
 
