@@ -2,8 +2,8 @@
  * @file ai_planner.cpp
  * @brief Lower-priority best-effort AI conjunction planner for ORBITGUARD-QNX.
  *
- * Computes Foster-style collision probability (Pc) from 3D covariance
- * uncertainty ellipsoids, evaluates right-of-way space traffic rules, and
+ * Generates illustrative conjunction-risk estimates, evaluates prototype
+ * right-of-way inputs, and
  * supports "--chaos" and "--storm" modes to stress-test QNX fault containment.
  */
 
@@ -14,9 +14,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <pthread.h>
 #include <random>
-#include <sched.h>
 #include <sys/dispatch.h>
 #include <sys/neutrino.h>
 #include <time.h>
@@ -39,8 +37,8 @@ inline uint64_t now_monotonic_ns() {
            static_cast<uint64_t>(ts.tv_nsec);
 }
 
-// Fast 2D isotropic Foster approximation for Collision Probability Pc
-double compute_collision_pc(double miss_m, double sigma_m, double hard_body_r_m) {
+// Simplified isotropic demo heuristic; not a validated conjunction assessment.
+double estimate_demo_collision_risk(double miss_m, double sigma_m, double hard_body_r_m) {
     const double s2 = std::max(1.0, sigma_m * sigma_m);
     const double exponent = -(miss_m * miss_m) / (2.0 * s2);
     const double pc = ((hard_body_r_m * hard_body_r_m) / (2.0 * s2)) * std::exp(exponent);
@@ -66,14 +64,23 @@ int main(int argc, char* argv[]) {
 
     bool chaos_mode = false;
     bool storm_mode = false;
+    unsigned long seed = 42;
     for (int i = 1; i < argc; ++i) {
         if (std::strcmp(argv[i], "--chaos") == 0) chaos_mode = true;
         if (std::strcmp(argv[i], "--storm") == 0) storm_mode = true;
+        if (std::strcmp(argv[i], "--seed") == 0 && i + 1 < argc) {
+            char* end = nullptr;
+            seed = std::strtoul(argv[++i], &end, 10);
+            if (end == argv[i] || *end != '\\0' || seed > 0xFFFFFFFFUL) {
+                std::fprintf(stderr, "Invalid --seed value (expected 0..4294967295)\\n");
+                return EXIT_FAILURE;
+            }
+        }
+        if (std::strcmp(argv[i], "--help") == 0) {
+            std::printf("Usage: ai_maneuver_proposer [--chaos] [--storm] [--seed N]\\n");
+            return EXIT_SUCCESS;
+        }
     }
-
-    struct sched_param sp {};
-    sp.sched_priority = 15;
-    pthread_setschedparam(pthread_self(), SCHED_OTHER, &sp);
 
     std::printf("[ai_planner] Starting | Priority=%d | Chaos=%s | SolarStorm=%s\n",
                 sp.sched_priority,
@@ -92,7 +99,7 @@ int main(int argc, char* argv[]) {
         return EXIT_FAILURE;
     }
 
-    std::mt19937 rng(42);
+    std::mt19937 rng(static_cast<std::mt19937::result_type>(seed));
     std::uniform_real_distribution<double> miss_dist(75.0, 260.0);
     std::uniform_real_distribution<double> rel_vel(7400.0, 14600.0);
     std::uniform_int_distribution<int> scenario_roll(1, 100);
@@ -121,7 +128,7 @@ int main(int argc, char* argv[]) {
         req.snapshot.time_to_closest_approach_s = 12.0 + (seq % 20);
         req.snapshot.predicted_miss_distance_m = miss_m;
         req.snapshot.covariance_sigma_m = sigma_m;
-        req.snapshot.collision_probability_pc = compute_collision_pc(miss_m, sigma_m, 12.0);
+        req.snapshot.collision_probability_pc = estimate_demo_collision_risk(miss_m, sigma_m, 12.0);
         req.snapshot.relative_velocity_mps = rel_vel(rng);
         req.snapshot.lunar_perturbation_accel_mps2 = 1.1e-6 * std::sin(seq * 0.1);
         req.snapshot.solar_kp_index = storm_mode ? 8.2 : 2.1;
