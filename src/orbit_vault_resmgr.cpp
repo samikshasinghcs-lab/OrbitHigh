@@ -7,8 +7,8 @@
  *    resmgr_attach, message_attach) to register /dev/orbit_vault in the
  *    OS device namespace.
  *  - Accepts binary VaultAuditRecord packets via POSIX write() from safety_gov.
- *  - Chains every decision into a tamper-evident rolling 64-bit cryptographic
- *    digest (each record's hash commits to the previous hash + payload) so
+ *  - Chains every decision into a non-cryptographic rolling 64-bit checksum
+ *    chain (each record's hash commits to the previous hash + payload) so
  *    post-conjunction orbital forensics cannot be silently altered.
  *  - Serves human-readable and JSON telemetry snapshots on POSIX read()
  *    (e.g. `cat /dev/orbit_vault`), making live inspection trivial.
@@ -88,10 +88,10 @@ std::string render_vault_report() {
         sizeof(header),
         "=== ORBITGUARD-QNX BLACK-BOX FLIGHT VAULT (/dev/orbit_vault) ===\n"
         "Total Sealed Records : %llu\n"
-        "Chain Head Digest    : 0x%016llX\n"
+        "Rolling Checksum     : 0x%016llX\n"
         "Buffered Entries     : %zu\n"
         "--------------------------------------------------------------------------------\n"
-        "SEQ      | VERDICT    | FLAGS  | MISS(m) | dV(m/s) | AI_LAT(us) | GOV(ns) | HASH\n"
+        "SEQ      | VERDICT    | FLAGS  | MISS(m) | dV(m/s) | AI_LAT(us) | GOV(ns) | CHECKSUM\n"
         "--------------------------------------------------------------------------------\n",
         static_cast<unsigned long long>(g_total_records),
         static_cast<unsigned long long>(g_chain_head_hash),
@@ -136,15 +136,15 @@ int io_write_handler(resmgr_context_t* ctp, io_write_t* msg, RESMGR_OCB_T* ocb) 
     }
 
     const size_t nbytes = msg->i.nbytes;
-    if (nbytes < sizeof(VaultAuditRecord)) {
+    if (nbytes != sizeof(VaultAuditRecord)) {
         _IO_SET_WRITE_NBYTES(ctp, 0);
         return EINVAL;
     }
 
     VaultAuditRecord rec {};
-    if (resmgr_msgread(ctp, &rec, sizeof(rec), sizeof(msg->i)) == -1) {
-        return errno;
-    }
+    const int copied = resmgr_msgread(ctp, &rec, sizeof(rec), sizeof(msg->i));
+    if (copied == -1) return errno;
+    if (copied != static_cast<int>(sizeof(rec))) return EIO;
 
     {
         std::lock_guard<std::mutex> lock(g_vault_mutex);

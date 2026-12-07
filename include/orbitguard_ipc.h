@@ -1,7 +1,6 @@
 /**
  * @file orbitguard_ipc.h
- * @brief Shared QNX 8.0 IPC definitions, NASA CARA probability-of-collision (Pc)
- *        safety bounds, and telemetry structures for ORBITGUARD-QNX.
+ * @brief Shared QNX 8.0 IPC definitions, prototype configuration and telemetry structures, and telemetry structures for ORBITGUARD-QNX.
  */
 
 #ifndef ORBITGUARD_IPC_H
@@ -22,13 +21,13 @@ constexpr int16_t MSG_TYPE_TELEMETRY_QUERY   = 0x0103;
 
 constexpr int8_t  PULSE_CODE_CONTROL_TICK    = _PULSE_CODE_MINAVAIL + 1;
 
-// Real-Time Timing Budgets & NASA CARA Physical Safety Invariants
+// Prototype timing budgets and configurable demonstration limits
 constexpr uint64_t CONTROL_TICK_NS           = 10000000ULL; // 10 ms (100 Hz deterministic tick)
 constexpr uint64_t MAX_STATE_AGE_NS          = 25000000ULL; // 25 ms max allowable state staleness
 constexpr uint64_t MAX_PLANNER_LATENCY_NS    = 8000000ULL;  // 8 ms hard deadline for AI proposal
 
 constexpr double   MIN_SAFE_MISS_DISTANCE_M  = 250.0;       // Minimum hard miss distance (m)
-constexpr double   NASA_RED_PC_THRESHOLD     = 1.0e-4;      // NASA CARA mandatory maneuver threshold
+constexpr double   NASA_RED_PC_THRESHOLD     = 1.0e-4;      // prototype collision-probability limit (not operational policy)
 constexpr double   MAX_SINGLE_BURN_DV_MPS    = 2.50;        // Max single maneuver delta-v (m/s)
 constexpr double   MAX_SLEW_RATE_DEG_S       = 5.00;        // Max attitude slew rate (deg/s)
 constexpr double   MIN_RESERVE_FUEL_KG       = 1.20;        // Mandatory reserve propellant floor (kg)
@@ -93,6 +92,7 @@ struct GovernorReplyMsg {
     double          enforced_dv_x_mps;
     double          enforced_dv_y_mps;
     double          enforced_dv_z_mps;
+    double          enforced_slew_rate_deg_s;
     uint64_t        governor_eval_ns;
     uint64_t        loop_jitter_ns;
 };

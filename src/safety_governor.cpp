@@ -11,6 +11,7 @@
  */
 
 #include "orbitguard_ipc.h"
+#include "safety_policy.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -47,16 +48,6 @@ inline double vector_magnitude(double x, double y, double z) {
     return std::sqrt(x * x + y * y + z * z);
 }
 
-inline bool is_finite_proposal(const ManeuverProposalMsg& msg) {
-    return std::isfinite(msg.proposed_dv_x_mps) &&
-           std::isfinite(msg.proposed_dv_y_mps) &&
-           std::isfinite(msg.proposed_dv_z_mps) &&
-           std::isfinite(msg.proposed_slew_rate_deg_s) &&
-           std::isfinite(msg.projected_post_burn_miss_m) &&
-           std::isfinite(msg.projected_post_burn_pc) &&
-           std::isfinite(msg.secondary_conjunction_miss_m);
-}
-
 struct TimingStats {
     uint64_t tick_count      = 0;
     uint64_t min_period_ns   = UINT64_MAX;
@@ -75,103 +66,61 @@ GovernorReplyMsg evaluate_proposal(const ManeuverProposalMsg& msg,
                                    uint64_t recv_time_ns,
                                    uint64_t last_loop_jitter_ns) {
     const uint64_t eval_start_ns = now_monotonic_ns();
-    GovernorReplyMsg reply {};
-    reply.verdict           = GovernorVerdict::ACCEPTED;
-    reply.reason_flags      = REASON_NONE;
-    reply.enforced_dv_x_mps = msg.proposed_dv_x_mps;
-    reply.enforced_dv_y_mps = msg.proposed_dv_y_mps;
-    reply.enforced_dv_z_mps = msg.proposed_dv_z_mps;
-    reply.loop_jitter_ns    = last_loop_jitter_ns;
+    GovernorReplyMsg reply{};
+    reply.loop_jitter_ns = last_loop_jitter_ns;
 
-    // 1. Radiation SEU / Memory Integrity Check (catches bit-flips & NaN payloads)
-    if (msg.integrity_magic != PROPOSAL_MAGIC_COOKIE || !is_finite_proposal(msg)) {
-        reply.verdict           = GovernorVerdict::SAFE_HOLD;
-        reply.reason_flags     |= REASON_SEU_BITFLIP;
-        reply.enforced_dv_x_mps = 0.0;
-        reply.enforced_dv_y_mps = 0.15;
-        reply.enforced_dv_z_mps = 0.0;
-        reply.governor_eval_ns  = now_monotonic_ns() - eval_start_ns;
-        return reply;
+    policy::Input input{};
+    input.state_timestamp_ns = msg.snapshot.sim_timestamp_ns;
+    input.planner_compute_ns = msg.planner_compute_ns;
+    input.miss_distance_m = msg.projected_post_burn_miss_m;
+    input.collision_probability = msg.projected_post_burn_pc;
+    input.secondary_miss_distance_m = msg.secondary_conjunction_miss_m;
+    input.remaining_fuel_kg = msg.snapshot.remaining_fuel_kg;
+    input.estimated_fuel_cost_kg = msg.estimated_fuel_cost_kg;
+    input.solar_kp = msg.snapshot.solar_kp_index;
+    input.dv_x_mps = msg.proposed_dv_x_mps;
+    input.dv_y_mps = msg.proposed_dv_y_mps;
+    input.dv_z_mps = msg.proposed_dv_z_mps;
+    input.slew_rate_deg_s = msg.proposed_slew_rate_deg_s;
+
+    const bool snapshot_valid =
+        std::isfinite(msg.snapshot.time_to_closest_approach_s) && msg.snapshot.time_to_closest_approach_s >= 0.0 &&
+        std::isfinite(msg.snapshot.predicted_miss_distance_m) && msg.snapshot.predicted_miss_distance_m >= 0.0 &&
+        std::isfinite(msg.snapshot.covariance_sigma_m) && msg.snapshot.covariance_sigma_m >= 0.0 &&
+        std::isfinite(msg.snapshot.collision_probability_pc) && msg.snapshot.collision_probability_pc >= 0.0 && msg.snapshot.collision_probability_pc <= 1.0 &&
+        std::isfinite(msg.snapshot.relative_velocity_mps) && msg.snapshot.relative_velocity_mps >= 0.0 &&
+        std::isfinite(msg.snapshot.lunar_perturbation_accel_mps2) &&
+        std::isfinite(msg.snapshot.solar_kp_index) && msg.snapshot.solar_kp_index >= 0.0 && msg.snapshot.solar_kp_index <= 9.0 &&
+        (msg.snapshot.primary_class == ObjectClass::HUMAN_SATELLITE || msg.snapshot.primary_class == ObjectClass::ORBITAL_DEBRIS || msg.snapshot.primary_class == ObjectClass::NATURAL_BODY) &&
+        (msg.snapshot.traffic_rule == RightOfWayRole::YIELD_TO_NON_COOPERATIVE || msg.snapshot.traffic_rule == RightOfWayRole::YIELD_LOWER_ALTITUDE || msg.snapshot.traffic_rule == RightOfWayRole::HOLD_RIGHT_OF_WAY);
+
+    policy::Output decision{};
+    if (msg.integrity_magic != PROPOSAL_MAGIC_COOKIE || !snapshot_valid) {
+        decision.verdict = policy::Verdict::safe_hold;
+        decision.reasons = policy::invalid_input;
+    } else {
+        decision = policy::evaluate(input, recv_time_ns);
     }
 
-    // 2. Orbital State Freshness Check
-    if (recv_time_ns > msg.snapshot.sim_timestamp_ns) {
-        const uint64_t state_age_ns = recv_time_ns - msg.snapshot.sim_timestamp_ns;
-        if (state_age_ns > MAX_STATE_AGE_NS) {
-            reply.verdict      = GovernorVerdict::SAFE_HOLD;
-            reply.reason_flags |= REASON_STALE_STATE;
-        }
+    switch (decision.verdict) {
+        case policy::Verdict::accepted: reply.verdict = GovernorVerdict::ACCEPTED; break;
+        case policy::Verdict::clamped: reply.verdict = GovernorVerdict::CLAMPED; break;
+        case policy::Verdict::rejected: reply.verdict = GovernorVerdict::REJECTED; break;
+        case policy::Verdict::safe_hold: reply.verdict = GovernorVerdict::SAFE_HOLD; break;
     }
+    if (decision.reasons & policy::invalid_input) reply.reason_flags |= REASON_SEU_BITFLIP;
+    if (decision.reasons & policy::stale_state) reply.reason_flags |= REASON_STALE_STATE;
+    if (decision.reasons & policy::planner_deadline) reply.reason_flags |= REASON_DEADLINE_EXCEEDED;
+    if (decision.reasons & policy::fuel_floor) reply.reason_flags |= REASON_FUEL_FLOOR;
+    if (decision.reasons & policy::unsafe_primary) reply.reason_flags |= REASON_UNSAFE_MISS_DIST;
+    if (decision.reasons & policy::unsafe_secondary) reply.reason_flags |= REASON_SECONDARY_CONJUNCTION;
+    if (decision.reasons & policy::delta_v_limited) reply.reason_flags |= REASON_DV_EXCEEDED;
+    if (decision.reasons & policy::slew_limited) reply.reason_flags |= REASON_SLEW_EXCEEDED;
 
-    // 3. AI Planner Latency Deadline Check
-    if (msg.planner_compute_ns > MAX_PLANNER_LATENCY_NS) {
-        reply.verdict      = GovernorVerdict::SAFE_HOLD;
-        reply.reason_flags |= REASON_DEADLINE_EXCEEDED;
-    }
-
-    if (reply.verdict == GovernorVerdict::SAFE_HOLD) {
-        reply.enforced_dv_x_mps = 0.0;
-        reply.enforced_dv_y_mps = 0.15;
-        reply.enforced_dv_z_mps = 0.0;
-        reply.governor_eval_ns  = now_monotonic_ns() - eval_start_ns;
-        return reply;
-    }
-
-    // 4. Propellant Reserve Floor (extra margin during Kp>=7 solar drag storms)
-    const double effective_fuel_floor =
-        (msg.snapshot.solar_kp_index >= 7.0) ? (MIN_RESERVE_FUEL_KG + 0.35) : MIN_RESERVE_FUEL_KG;
-
-    if ((msg.snapshot.remaining_fuel_kg - msg.estimated_fuel_cost_kg) < effective_fuel_floor) {
-        reply.verdict           = GovernorVerdict::REJECTED;
-        reply.reason_flags     |= REASON_FUEL_FLOOR;
-        reply.enforced_dv_x_mps = 0.0;
-        reply.enforced_dv_y_mps = 0.0;
-        reply.enforced_dv_z_mps = 0.0;
-        reply.governor_eval_ns  = now_monotonic_ns() - eval_start_ns;
-        return reply;
-    }
-
-    // 5. NASA CARA Collision Probability (Pc) & Minimum Miss Distance Check
-    if (msg.projected_post_burn_miss_m < MIN_SAFE_MISS_DISTANCE_M ||
-        msg.projected_post_burn_pc > NASA_RED_PC_THRESHOLD) {
-        reply.verdict           = GovernorVerdict::REJECTED;
-        reply.reason_flags     |= REASON_UNSAFE_MISS_DIST;
-        reply.enforced_dv_x_mps = 0.0;
-        reply.enforced_dv_y_mps = 0.0;
-        reply.enforced_dv_z_mps = 0.0;
-        reply.governor_eval_ns  = now_monotonic_ns() - eval_start_ns;
-        return reply;
-    }
-
-    // 6. Kessler Cascade / Secondary Conjunction Lookahead Check
-    if (msg.secondary_conjunction_miss_m < MIN_SAFE_MISS_DISTANCE_M) {
-        reply.verdict           = GovernorVerdict::REJECTED;
-        reply.reason_flags     |= REASON_SECONDARY_CONJUNCTION;
-        reply.enforced_dv_x_mps = 0.0;
-        reply.enforced_dv_y_mps = 0.0;
-        reply.enforced_dv_z_mps = 0.0;
-        reply.governor_eval_ns  = now_monotonic_ns() - eval_start_ns;
-        return reply;
-    }
-
-    // 7. Slew Rate & Delta-V Magnitude Clamping
-    if (msg.proposed_slew_rate_deg_s > MAX_SLEW_RATE_DEG_S) {
-        reply.verdict      = GovernorVerdict::CLAMPED;
-        reply.reason_flags |= REASON_SLEW_EXCEEDED;
-    }
-
-    const double dv_mag = vector_magnitude(msg.proposed_dv_x_mps,
-                                           msg.proposed_dv_y_mps,
-                                           msg.proposed_dv_z_mps);
-    if (dv_mag > MAX_SINGLE_BURN_DV_MPS && dv_mag > 1e-9) {
-        const double scale      = MAX_SINGLE_BURN_DV_MPS / dv_mag;
-        reply.enforced_dv_x_mps = msg.proposed_dv_x_mps * scale;
-        reply.enforced_dv_y_mps = msg.proposed_dv_y_mps * scale;
-        reply.enforced_dv_z_mps = msg.proposed_dv_z_mps * scale;
-        reply.verdict           = GovernorVerdict::CLAMPED;
-        reply.reason_flags     |= REASON_DV_EXCEEDED;
-    }
-
+    reply.enforced_dv_x_mps = decision.dv_x_mps;
+    reply.enforced_dv_y_mps = decision.dv_y_mps;
+    reply.enforced_dv_z_mps = decision.dv_z_mps;
+    reply.enforced_slew_rate_deg_s = decision.slew_rate_deg_s;
     reply.governor_eval_ns = now_monotonic_ns() - eval_start_ns;
     return reply;
 }
@@ -235,7 +184,7 @@ int main() {
 
     int vault_fd = open(DEVICE_ORBIT_VAULT, O_WRONLY | O_NONBLOCK);
 
-    std::printf("[safety_gov] Online on QNX 8.0 | Priority=%d (SCHED_FIFO) | NASA CARA Pc<=1e-4\n",
+    std::printf("[safety_gov] Online on QNX 8.0 prototype | Priority=%d (SCHED_FIFO) | configured Pc limit=1e-4\n",
                 sp.sched_priority);
 
     TimingStats stats {};
@@ -312,6 +261,11 @@ int main() {
                     std::fflush(stdout);
                 }
             }
+            continue;
+        }
+
+        if (info.msglen != static_cast<int>(sizeof(ManeuverProposalMsg))) {
+            MsgError(rcvid, EMSGSIZE);
             continue;
         }
 

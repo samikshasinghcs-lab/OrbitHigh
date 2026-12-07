@@ -1,53 +1,49 @@
-# OrbitHigh
+# OrbitHigh — ORBITGUARD-QNX prototype
 
-**ORBITGUARD-QNX** is a prototype orbital-traffic visualization and QNX-oriented safety-control project. It combines a browser-based 3D orbital console with native C++ components for telemetry IPC, maneuver proposal, deterministic safety checks, and an audit-record resource manager.
+ORBITGUARD-QNX is a research/demo prototype combining a Three.js orbital-traffic visualization with QNX-oriented native C++ processes for maneuver proposals, policy checks, and audit telemetry.
 
-> **Safety and scope:** This repository is a research/demo prototype. The browser scene and sample telemetry are illustrative; they are not live tracking data. The C++ components have not been certified, flight-qualified, or validated for operational spacecraft control. NASA CARA terminology in the source describes the project's risk-analysis approach and does not imply NASA endorsement or use of NASA operational software.
+> **Scope:** This is not flight software. The browser scene and generated traffic are illustrative, not live tracking. The native components are not certified, flight-qualified, formally verified, or validated for spacecraft operation. NASA CARA terminology is contextual only and does not imply NASA endorsement, use of NASA operational software, or official thresholds.
 
-## Repository layout
+## Layout
 
 ```text
-web/
-  orbitguard_console.html       Three.js 3D orbital traffic and telemetry console
-include/
-  orbitguard_ipc.h              Shared message types, limits, and telemetry structures
-src/
-  ai_maneuver_proposer.cpp      Lower-priority maneuver proposer and chaos/storm simulator
-  safety_governor.cpp           Higher-priority deterministic safety governor
-  orbit_vault_resmgr.cpp        QNX resource manager and tamper-evident flight recorder
+include/  shared QNX IPC ABI and portable safety policy kernel
+src/      QNX proposer, governor, and resource manager
+web/      standalone Three.js visualization
+tests/    portable policy boundary tests
+docs/     architecture, safety model, IPC, and test strategy
+tools/    local validation helper
 ```
 
-## Components
+## Engineering changes
 
-- **3D console** — Earth, orbital shells, satellites, natural bodies, debris visualization, object inspection, camera presets, conjunction injection, chaos toggle, and telemetry panels.
-- **Shared IPC protocol** — QNX message definitions, conjunction snapshots, maneuver proposals, governor replies, reason flags, and vault audit records.
-- **AI maneuver proposer** — Best-effort, lower-priority proposal generation with collision-risk and traffic-rule inputs plus stress modes.
-- **Safety governor** — Higher-priority validation and enforcement path for proposal freshness, timing, maneuver bounds, propellant reserve, miss distance, collision-probability threshold, secondary conjunction lookahead, and data-integrity conditions.
-- **Orbit vault resource manager** — QNX-native resource-manager endpoint for recording and retrieving audit telemetry.
+- The decision logic is isolated in `include/safety_policy.hpp`, which has no QNX dependency and can be tested on a host compiler.
+- The governor maps the policy kernel's accepted/clamped/rejected/safe-hold outcomes to the QNX reply structure and reports the enforced slew-rate limit.
+- Inputs are checked for finite values and valid domains, including future-dated state timestamps, invalid collision-probability ranges, invalid solar-index ranges, and invalid enum values.
+- The resource-manager record chain is explicitly described as a non-cryptographic rolling checksum. It is in-memory and bounded; it is not durable or tamper-proof evidence.
+- Native IPC structs still use QNX `_pulse` and native layout. They are ABI-coupled and must be versioned/serialized before use across architectures or network boundaries.
 
-## Build and run
+## Host-side policy tests
 
-The native components target **QNX 8.0** and require a QNX SDP toolchain and target/runtime environment. They use QNX Neutrino APIs and are not expected to compile with a generic Linux compiler without porting.
+```sh
+./tools/validate_repo.sh
+```
 
-1. Build the shared protocol into the native components by including `include/` in the compiler search path.
-2. Build the resource manager, safety governor, and proposer as separate QNX processes using the QNX toolchain.
-3. Start the vault resource manager first so its device/channel endpoint is available.
-4. Start the safety governor, then the lower-priority proposer.
-5. Open `web/orbitguard_console.html` in a modern browser for the standalone Three.js visualization. The page loads Three.js from a CDN, so an internet connection is required unless the library is vendored locally.
+These tests validate only the portable policy kernel; they do not compile or validate QNX processes.
 
-Exact linker flags, deployment commands, and target startup configuration should be finalized against the installed QNX 8.0 SDP and the target board/process architecture.
+## QNX build
 
-## Demo controls
+Use a QNX 8.0 SDP toolchain file and set `-DORBITGUARD_BUILD_QNX=ON`. Build and integration-test on the supported target. This repository intentionally does not guess QNX-specific linker flags or claim a target build has passed. The QNX targets use Neutrino APIs and are not expected to compile with a generic Linux compiler.
 
-The web console includes camera presets, object selection, conjunction injection, chaos-fault toggling, and a telemetry HUD. Values shown in the browser are demonstration values unless explicitly connected to a live telemetry source.
+## Run order (target integration)
 
-## Engineering notes
+1. Start the vault resource manager.
+2. Start the safety governor.
+3. Start the lower-priority proposer.
+4. Open `web/orbitguard_console.html` separately for visualization.
 
-- Keep the safety governor independent of the AI proposer: the proposer may suggest, but the governor owns acceptance, clamping, rejection, and safe-hold decisions.
-- Treat all external telemetry and maneuver proposals as untrusted input; validate freshness, numeric finiteness, bounds, and sequence/integrity fields before use.
-- Do not interpret illustrative thresholds or simulated collision probabilities as operational policy. Mission-specific values require validated requirements and independent review.
-- The audit stream is a prototype record format; production tamper evidence requires a defined threat model, durable storage guarantees, key management, and verification tooling.
+The browser is not connected to the QNX telemetry path by default. Three.js is loaded from a CDN unless vendored locally.
 
-## License
+## Safety and verification
 
-See [LICENSE](LICENSE).
+See [docs/SAFETY_MODEL.md](docs/SAFETY_MODEL.md), [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/IPC_PROTOCOL.md](docs/IPC_PROTOCOL.md), and [docs/TESTING.md](docs/TESTING.md). Mission-specific thresholds, vehicle safe responses, fault handling, timing budgets, and assurance evidence require independent engineering and mission authority approval.
